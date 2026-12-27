@@ -183,6 +183,58 @@ class ExpansionContract(unittest.TestCase):
         self.assertTrue((out/'nested.png').is_file())
         self.assertEqual(sha(path), sha(path))
 
+    def test_multisource_import_requires_official_geometry_references(self):
+        second=self.root/'source-second.png'
+        second.write_bytes(self.source.read_bytes())
+        out=self.root/'unreferenced-multisource-output';batch=self.root/'unreferenced-multisource-batch.json'
+        result=self.call('expand-plan','--source',self.source,'--source',second,
+                         '--source-tier','3','--target-scale','3','--output-root',out,'--out',batch,ok=False)
+        self.assertIn('MULTI_SOURCE_GEOMETRY_REFERENCE_REQUIRED',result['error'])
+        self.assertFalse(batch.exists(),'a multi-image import without geometry references must not freeze a plan')
+        self.assertFalse(out.exists(),'a refused plan must not create its output root')
+        self.assertEqual(self.original_sha,sha(self.source))
+        self.assertEqual(self.original_sha,sha(second))
+
+    def test_general_reference_gate_blocks_one_small_source_before_uniform_fit(self):
+        identity='TESTSCALE';masters=self.root/'scale-gate-masters'/identity;masters.mkdir(parents=True)
+        refs=self.root/'scale-gate-references'/identity;refs.mkdir(parents=True)
+        source_paths=[]
+        for index in range(6):
+            name=f'asset-{index}.png';source_path=masters/name
+            source=Image.new('RGBA',(96,96),(0,0,0,0))
+            box=(18,18,78,78)
+            ImageDraw.Draw(source).rectangle(box,fill=(100,140,80,255))
+            source.save(source_path);source_paths.append(source_path)
+            official=Image.new('RGBA',(32,32),(0,0,0,0))
+            ImageDraw.Draw(official).rectangle((6,6,26,26),fill=(80,120,70,255))
+            official.save(refs/name)
+        output=self.root/'scale-gate-output';batch=self.root/'scale-gate-batch.json';args=['expand-plan']
+        for source_path in source_paths:args+=['--source',str(source_path)]
+        args+=['--source-tier','3','--target-scale','3','--reference-root',str(refs.parent),
+               '--output-root',str(output),'--out',str(batch)]
+        self.call(*args)
+        plan=json.loads(batch.read_bytes())
+        self.assertEqual('h3.master-expand.visible-scale-floor.v2',plan['visible_scale_gate']['schema'])
+        self.assertEqual(0.95,plan['visible_scale_gate']['minimum_width_ratio'])
+        self.assertEqual(0.95,plan['visible_scale_gate']['minimum_height_ratio'])
+        self.assertEqual(6,self.call('expand-check','--batch',batch)['ready'])
+        for source_path in source_paths:source_path.unlink()
+        for index,source_path in enumerate(source_paths):
+            source=Image.new('RGBA',(96,96),(0,0,0,0))
+            box=(18,18,78,78) if index<5 else (22,22,74,74)
+            ImageDraw.Draw(source).rectangle(box,fill=(100,140,80,255));source.save(source_path)
+        output=self.root/'scale-gate-small-output';batch=self.root/'scale-gate-small-batch.json'
+        args=['expand-plan']
+        for source_path in source_paths:args+=['--source',str(source_path)]
+        args+=['--source-tier','3','--target-scale','3','--reference-root',str(refs.parent),
+               '--output-root',str(output),'--out',str(batch)]
+        blocked=self.call(*args,ok=False)
+        self.assertIn('MASTER_VISIBLE_SCALE_TOO_SMALL',blocked['error'])
+        self.assertFalse(batch.exists(),'a small item must block the entire six-image import before plan creation')
+        self.assertFalse(output.exists(),'a scale failure must write no candidate PNG')
+        self.assertEqual(6,len(list(masters.glob('*.png'))))
+        self.assertTrue(all(path.is_file() for path in source_paths),'all imported sources remain intact')
+
     def test_mirror_delivery_onto_the_master_is_refused(self):
         path, masters = self.delivery_master('mirror')
         before = sha(path)

@@ -2269,7 +2269,7 @@ inline const std::array<CompanionCommand,3>& companion_commands(){
         self.assertNotIn("quality-review",registry["entrypoints"])
         self.assertEqual(registry["entrypoints"]["source-audit"],"audit_native_3x_capacity.py")
         self.assertEqual(set(registry["entrypoint_resources"]),set(registry["entrypoints"]))
-        self.assertEqual(set(registry["resources"]),{"blender-worker","flag-pole-reference","h3-art-pipeline"})
+        self.assertEqual(set(registry["resources"]),{"blender-worker","completion-qa-standards","flag-pole-reference","h3-art-pipeline"})
 
     def test_legacy_v1_payload_and_archive_verification_do_not_require_current_registry(self):
         data=b"# TEST old immutable module\n"

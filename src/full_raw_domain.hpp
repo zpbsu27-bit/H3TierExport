@@ -28,9 +28,19 @@ inline std::vector<std::uint8_t> fullraw_ref(const Json& reference,FullRawDomain
 }
 inline Json fullraw_spec(const Json& reference,FullRawDomain& domain){
  auto spec=parse_json(fullraw_ref(reference,domain));
- native_review_fields(spec,{"schema","target_scale","native_contracts","items"});
+ native_review_fields(spec,{"schema","target_scale","native_contracts","items"},{"frame_set_classification","official_reference_root"});
  need(spec.at("schema")=="h3.master-expand.fullraw-spec.v1"||
-      spec.at("schema")=="h3.master-expand.fullraw-spec.v2","FULLRAW_SPEC_SCHEMA_INVALID");
+      spec.at("schema")=="h3.master-expand.fullraw-spec.v2"||
+      spec.at("schema")=="h3.master-expand.fullraw-spec.v3","FULLRAW_SPEC_SCHEMA_INVALID");
+ const bool lockedCatalog=spec.at("schema")=="h3.master-expand.fullraw-spec.v3";
+ if(lockedCatalog){
+  need(spec.value("frame_set_classification",std::string())=="fullraw-locked-static-catalog-v1",
+       "FULLRAW_LOCKED_CATALOG_CLASSIFICATION_REQUIRED");
+  need(spec.contains("official_reference_root")&&spec.at("official_reference_root").is_string()&&
+       path(spec.at("official_reference_root").get<std::string>()).is_absolute(),
+       "FULLRAW_LOCKED_CATALOG_REFERENCE_ROOT_REQUIRED");
+ }else need(!spec.contains("frame_set_classification")&&!spec.contains("official_reference_root"),
+            "FULLRAW_HISTORICAL_SPEC_CLASSIFICATION_UNEXPECTED");
  need(spec.at("target_scale").is_number_integer()&&!spec.at("target_scale").is_boolean(),"FULLRAW_SCALE_INTEGER_REQUIRED");
  int scale=spec.at("target_scale").get<int>();need(scale==1||scale==3,"FULLRAW_DIRECT_SCALE_MUST_BE_1_OR_3");
  need(spec.at("items").is_array()&&!spec.at("items").empty()&&spec.at("items").size()<=64,"FULLRAW_BATCH_LIMIT_1_TO_64");
@@ -43,9 +53,11 @@ inline Json fullraw_spec(const Json& reference,FullRawDomain& domain){
  return spec;
 }
 inline Json fullraw_entry(const Json& item,const Json& spec,const Json& native,const fs::path& root){
- const bool fullCanvas=spec.at("schema")=="h3.master-expand.fullraw-spec.v2";
+ const bool lockedCatalog=spec.at("schema")=="h3.master-expand.fullraw-spec.v3";
+ const bool fullCanvas=spec.at("schema")=="h3.master-expand.fullraw-spec.v2"||lockedCatalog;
  if(fullCanvas){
-  native_review_fields(item,{"id","key","source","source_layout","lineage"});
+  if(lockedCatalog)native_review_fields(item,{"id","key","source","source_layout","lineage","contour_reference"});
+  else native_review_fields(item,{"id","key","source","source_layout","lineage"});
   need(item.at("source_layout")=="full-native-canvas","FULLRAW_SOURCE_LAYOUT_UNSUPPORTED");
  }else native_review_fields(item,{"id","key","source","natural_k","translation","lineage"});
  const auto& source=item.at("source");native_review_fields(source,{"path","sha256","pixels","rgba_sha256"});
@@ -96,7 +108,7 @@ inline FullRawDomain fullraw_read(const Json& entry,const Json& batch){
  d.canvas=pair(native.at("targets").at("canvas_1x"),1,"fullraw canvas");
  d.crop=pair(native.at("targets").at("crop_1x"),1,"fullraw crop");
  d.origin=pair(native.at("targets").at("origin_1x"),0,"fullraw origin");
- d.fullCanvas=spec.at("schema")=="h3.master-expand.fullraw-spec.v2";
+ d.fullCanvas=spec.at("schema")=="h3.master-expand.fullraw-spec.v2"||spec.at("schema")=="h3.master-expand.fullraw-spec.v3";
  d.scale=spec.at("target_scale").get<int>();
  if(!d.fullCanvas){
   d.k=integer(recipe->at("natural_k"),1,64,"fullraw natural integer K");
@@ -123,6 +135,29 @@ inline FullRawDomain fullraw_read(const Json& entry,const Json& batch){
  need(source.at("pixels")==Json::array({d.rawW,d.rawH}),"FULLRAW_RAW_DIMENSION_DRIFT");
  auto rgba=decoder.decode_rgba(raw,d.rawW,d.rawH);
  need(valid_sha(source.at("rgba_sha256"))&&sha(rgba)==source.at("rgba_sha256").get<std::string>(),"FULLRAW_RAW_RGBA_SHA_MISMATCH");
+ Json contourProof=Json{};
+ if(spec.at("schema")=="h3.master-expand.fullraw-spec.v3"){
+  // 用户确认的旧轮廓作为有哈希的几何锁，而不是使用原图颜色。
+  // 要求高分辨率同网格与近乎一致的 alpha 覆盖，禁止借此更改路口位置或缩放主体。
+  const auto& baseline=recipe->at("contour_reference");
+  native_review_fields(baseline,{"path","sha256","pixels","rgba_sha256"});
+  auto before=fullraw_ref(Json{{"path",baseline.at("path")},{"sha256",baseline.at("sha256")}},d);
+  auto meta=decoder.frame(before);
+  need(meta.w==d.rawW&&meta.h==d.rawH&&baseline.at("pixels")==Json::array({d.rawW,d.rawH}),
+       "FULLRAW_CONTOUR_REFERENCE_SIZE_MISMATCH");
+  auto oldRgba=decoder.decode_rgba(before,d.rawW,d.rawH);
+  need(valid_sha(baseline.at("rgba_sha256"))&&sha(oldRgba)==baseline.at("rgba_sha256").get<std::string>(),
+       "FULLRAW_CONTOUR_REFERENCE_RGBA_DRIFT");
+  std::uint64_t intersection=0,combined=0;
+  for(std::size_t i=3;i<rgba.size();i+=4){
+   const bool oldInside=oldRgba[i]>=128,newInside=rgba[i]>=128;
+   intersection+=oldInside&&newInside;combined+=oldInside||newInside;
+  }
+  need(combined>0&&intersection*1000>=combined*999,"FULLRAW_CONTOUR_REFERENCE_SUPPORT_DRIFT");
+  contourProof={{"reference",baseline},{"alpha_threshold",128},{"intersection_pixels",intersection},
+                {"union_pixels",combined},{"minimum_iou_numerator",999},{"minimum_iou_denominator",1000},
+                {"comparison","same-resolution native-canvas alpha support"},{"reference_color_used",false}};
+ }
  std::vector<std::uint8_t> positiveBytes;std::uint64_t positive=0,alpha1=0,outcrop=0;
  for(int y=0;y<d.rawH;y++)for(int x=0;x<d.rawW;x++){
   auto at=(std::size_t(y)*d.rawW+x)*4;auto a=rgba[at+3];if(!a)continue;
@@ -144,6 +179,7 @@ inline FullRawDomain fullraw_read(const Json& entry,const Json& batch){
   {"raw_rgba_sha256",source.at("rgba_sha256")},{"ordered_positive_rgba_sha256",sha(positiveBytes)},
   {"full_domain_pixels",{d.w,d.h}},{"all_positive_contained",true},{"source_pixels_dropped",0},
   {"source_alpha_changed",false},{"k_or_phase_search",false}};
+ if(!contourProof.is_null())d.proof["contour_lock"]=std::move(contourProof);
  if(d.fullCanvas){
   d.proof["source_layout"]="full-native-canvas";
   d.proof["source_pixels_per_native_pixel"]={d.rawW,d.canvas[0]};

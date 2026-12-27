@@ -3,7 +3,7 @@
 **A local, evidence-oriented high-resolution asset workbench for Heroes of Might and Magic III Complete / HD Edition.**
 **面向《英雄无敌 III》Complete / HD Edition 的本地高清素材处理与证据工作台。**
 
-- Version: 1.3.64
+- Version: 1.3.65
 - Platform: Windows 10/11 x64
 - Core license: MIT (see `LICENSE`)
 - Third-party components: see `THIRD_PARTY_NOTICES.md`
@@ -28,6 +28,8 @@ H3TierExport 不是生图软件，也不自动决定画面艺术质量。它负�
 - **地图与城镇**：地图材质族、道路/河流合法邻接、城镇母版、城镇旗面复核。
 - **旗杆审计**：内置 1999 Complete `H3sprite.lod` 的 DEF/逻辑帧画布、裁片和原点，辅助判断旗面与杆顶关系。
 - **VCMI MOD 候选与同步**：`map-sprite-mod`、`sprites3x-mod` 支持将通过完整帧、`CShowableAnim::BASE` 叠层或 authored-FX ROI v2 合同的批次打包或同步为隔离的 VCMI `Sprites3x` MOD 候选；不安装、不覆盖现有 MOD。
+- **完工图统一质检与复审门禁（`completion-qa`）**：内置 `completion_qa_audit.py` 与 `scripts/data/completion_qa_standards.json`，覆盖生物完整 DEF、生物 5 帧序列、地图静态建筑/道具与 UI 图标/按钮，统一执行槽位完整度、3X 几何对齐、Alpha 完整性、光晕/暗边与边缘截断硬门禁，并输出审图联系表与可审计 JSON 报告。
+- **全参考源 95% 可见比例硬门与一步 3X/BC7 管线**：`master-expand` 对所有参考绑定源在拟合前强制校验 95% 可见比例硬门（防止过小母图被等比放大掩盖）；新增 `src/h3_bc7_encoder.cpp`、`scripts/normalize_masters_nx.py` 与 `scripts/export_3x_one_step.py` 支持 N× 母版规范化、静动分离与 H3BC7Z02 压缩编码。
 - **骑马英雄画布门与可见尺度硬门**：`hero-canvas-gate` 对 `AH*` 骑马英雄强制校验 `canvas×3` / `crop×3` / `origin×3` 与边缘滤波清理；`independent-static-frame-catalog-v1` 执行 95% 可见尺度硬门。
 - **素材抢救与质量检查**：批量档案、透明边缘、Alpha 逻辑、颜色/材质漂移、逐项比较图。
 - **可复跑回执**：输入清单、输入 SHA、构建/测试回执、输出 SHA、独立 verify 收据。
@@ -126,6 +128,8 @@ Its job is to answer: *are identity, geometry, provenance and output consistent?
 - **Maps and towns**: material families, legal road/river adjacency, town masters, town-flag review.
 - **Flag-pole audit**: built-in canvas/crop/origin data from the 1999 Complete `H3sprite.lod` DEF inventory.
 - **VCMI MOD candidates & sync**: `map-sprite-mod` and `sprites3x-mod` package or sync batches verified under full-frame, `CShowableAnim::BASE` overlay, or authored-FX ROI v2 contracts into isolated VCMI `Sprites3x` candidates; never install or overwrite an existing MOD.
+- **Unified completion QA gate (`completion-qa`)**: bundles `completion_qa_audit.py` and `scripts/data/completion_qa_standards.json` across full creature DEFs, 5-frame creature sequences, static map structures/props, and UI icons/buttons, enforcing slot completeness, 3X geometry alignment, alpha integrity, halo/edge contamination, and edge-clip gates with contact sheets and auditable JSON reports.
+- **95% reference-bound visible-scale floor & one-step 3X/BC7 pipeline**: `master-expand` enforces a 95% pre-fit/post-fit visible-scale floor across all reference-bound sources; adds `src/h3_bc7_encoder.cpp`, `scripts/normalize_masters_nx.py`, and `scripts/export_3x_one_step.py` for N× master normalization, static/dynamic split, and H3BC7Z02 encoding.
 - **Mounted-hero canvas gate & visible-scale hard gates**: `hero-canvas-gate` enforces `canvas×3` / `crop×3` / `origin×3` bounds and bounded edge-filter cleanup for `AH*` mounted heroes; `independent-static-frame-catalog-v1` enforces a 95% visible-scale floor.
 - **Asset repair and quality checks**: batch archives, alpha edges, logical alpha, colour/material drift, side-by-side review images.
 - **Reproducible receipts**: input inventory, input SHA-256, build/test receipts, output SHA-256, independent verify receipts.

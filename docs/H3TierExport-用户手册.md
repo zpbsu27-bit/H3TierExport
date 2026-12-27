@@ -1,6 +1,6 @@
 # H3TierExport 中文用户手册
 
-版本：1.3.64（2026-11-26）  
+版本：1.3.65（2026-11-30）  
 适用对象：首次使用 H3TierExport 的美术、技术美术、素材维护者和测试人员。
 
 ## 1. 这个软件做什么
@@ -151,7 +151,7 @@ $env:H3_TIER_EXPORT_H3_ROOT = 'D:\Games\H3-Project'
   - 对需要抢救的旧 crop×3 输出，可单独运行 `hero-canvas-gate --mode run`，无重采样地补回官方 `canvas×3` 和 `origin×3`。若完整画布只在官方 crop 外出现最多 64 个、Alpha≤8 的滤波边缘像素，`run` 也可在新隔离目录清零这些越界 Alpha；任何更大/更实的越界仍失败关闭，要求定向检查。它不会覆盖导出结果、母版、正式 3X 或 MOD。自动导出门使用只读 `verify`。
   - 静态底图加动态效果的整组帧必须使用 `static-structure-dynamic-fx-v2` 尺度门。GUI 帧集选择“完整动画：静态结构 + 动态效果”后必须选择官方原版 1X 帧目录；CLI 使用 `--animation-contract static-structure-dynamic-fx-v2 --reference-root <官方1X帧根目录>`，并在同一次 `expand-plan` 中重复 `--source` 列出完整组帧。目录按 `<身份>/<组_帧>.png` 对应实际槽位。计划冻结该官方目录中的完整帧名、尺寸和 SHA；官方帧漏列、额外来源帧、参考文件变化、空组、缺参考或少于两帧都会阻断。整组使用同一均匀变换，将来源帧可见联合包围 fit 到官方 1X 序列联合包围，之后检查各帧投影尺寸/比例和组内倍率跨度；不会逐帧 bbox-fit。底图必须在整组帧中共享至少 20% 的完全一致 RGBA 可见像素。动态 FX 尺寸变化按官方整组自然变化量作基线；母版宽/高变化幅度比官方额外超过 5 个百分点，或投影到共享 3X 槽位后的组均值锚点相对官方偏差超过画布的 5%时阻断。FX 尺寸和中心先经过本组同一均匀变换，再按原生画布比例与官方帧比较，避免高分辨率母版画布比例或透明布局造成假锚点漂移。这样保留官方烟雾、翅膀、水流变化，同时拦住静态本体呼吸和过量 FX 膨胀。回执列出完整帧清单、共享变换、每帧投影框、静态底图覆盖和 FX 组变化量。旧 `static-structure-dynamic-fx` 批次仅保留历史复验，新扩展计划必须改用 v2。
   - **帧集必须先分类**：工具自动识别同身份下 `<组>_<帧>.png` 多帧组。CLI 可用 `--frame-set-classification single-or-unrelated-v1` 明确声明互不相关的单张图；该类别不允许同组多帧。检测到多帧而未选动画门或静态帧目录，会以 `MULTIFRAME_FRAME_SET_CLASSIFICATION_REQUIRED` 阻断计划；执行前复核也会再次阻断。遗漏帧若只有单张来源但官方参考目录包含多帧，同样阻断。
-  - **独立静态帧目录**：帧之间不构成“静态底图 + 动态特效”关系、但属于同一完整原生帧组的静态帧，使用 --frame-set-classification independent-static-frame-catalog-v1 --reference-root <官方1X帧根目录>。必须在同次计划中列全帧；允许某个官方组只有一个物理帧（例如 0_0），但来源和参考必须同名且完整；动画合同仍要求每组至少两帧。计划冻结每帧名称、尺寸和 SHA，并在 expand-check、expand、expand-verify 重核完整官方清单与每帧原生画布。此类别执行 95% 可见比例门：先按 alpha >= 1/32 比较母版相对画布的可见占比，并用导出器实际执行的“裁出母版可见框、等比例拟合到官方可见框”计算预计尺寸；来源可见占比或拟合后任一轴低于 95% 都会在 expand-plan 报 MASTER_VISIBLE_SCALE_TOO_SMALL。导出与复验阶段还会从真实 3X PNG 重新测 Alpha>=1/32 的可见框，并与官方 1X 可见框×3 比较；实际 3X 的宽或高低于 95% 就报 EXPANDED_VISIBLE_SCALE_TOO_SMALL，即使预估门通过也不能通过 expand-verify。缺参考根、缺策略、来源 SHA/参考帧漂移，以及旧策略计划的新 expand-check/expand 都失败关闭；旧计划只允许只读 expand-verify 历史回放，但仍须通过实际 3X 尺度门。一般单图 reference-root 保留原 80% fit 后尺寸底线，动画合同继续用各自的逐帧序列门。
+  - **有官方参照的单图/普通批次**：每个来源都按 alpha >= 1/32 测量可见框相对完整画布的宽、高占比，再与匹配官方 1X 帧的占比比较；任一轴低于 95%，或实际统一裁片拟合后低于 95%，都在批次冻结前报 `MASTER_VISIBLE_SCALE_TOO_SMALL`。这会在放大适配前拦住单张主体偏小，不能靠导出时放大来掩盖。多图导入必须绑定官方原生 1X 参考根；缺少几何参照时在创建批次前阻断，零输出。独立静态帧目录仍要求完整官方帧集并使用同一 95% 门，动画合同使用逐帧序列门。计划会冻结输入、参考帧的名称、尺寸和 SHA；参考缺失、策略或来源漂移都会失败关闭。旧策略计划只允许只读历史复验。
   - **固定底图 + 自定义动效区域**：历史合同使用 `static-base-authored-fx-roi-v1`；新底图需要清除原版特效或官方 frame0 的特效框不等于结构框时，选择 `static-base-authored-fx-roi-v2`。命令行均绑定同画布灰度 ROI PNG 和 SHA；v2 按 BASE 语义合成画面，并在源 ROI 与官方动态 ROI 以外核对静态结构几何。历史完整帧 ROI 批次使用 `static-composite-authored-fx-roi-v1` 回放。新完整帧序列（每帧本身是完整 cel）使用 `static-composite-authored-fx-roi-v2`：共享均匀变换先按源 ROI 与官方动态 ROI 外的静态结构求解，再应用到完整 cel；短烟或其他效果可以在 ROI 内移动而不把房体带大或压小。两类新合同都保留官方完整帧库存、统一注册变换、canvas/crop/origin、ROI 外变化、固定结构稳定、ROI 尺寸/锚点/亮度门。
   **母版只读**：扩展绝不裁切、补边、重绘或另存母版本身；必须等于"官方原生尺寸×目标倍率"的是**输出**，所以母版自身比例与官方槽位差 ≤5% 时，按官方尺寸输出并在收据里记 `fit_mode`/`aspect_error_pct`；差 >5% 说明这张母版不属于该槽位，仍然拒绝，必须先去 `scale-layout` 做真实几何注册。
 
@@ -371,7 +371,7 @@ $env:H3_TIER_EXPORT_H3_ROOT = 'D:\Games\H3-Project'
 
 下面示例中的 H3M、正式 3X library、inventory 和目录须换成本机本批文件。$work、$outdir 必须使用新的审阅目录；右下界 x1/y1 不包含在 viewport 内。示例按 72×72 地图查看整张地图：
 
-    $h3 = '{H3-workspace}'
+    $h3 = '{VX-root}\H3'
     $tool = '{H3TierExport}'
     $exe = Join-Path $tool 'dist\H3TierExport.exe'
     $helper = Join-Path $h3 'H3HD\tools\map_editor_h3m_review.py'
@@ -397,20 +397,20 @@ $env:H3_TIER_EXPORT_H3_ROOT = 'D:\Games\H3-Project'
 
 H3HD/tools/map_interface_final_delivery.py 不属于独立 H3TierExport 发行包。它把七个静态道路/河流系列（COBBRD、GRAVRD、DIRTRD、CLRRVR、ICYRVR、MUDRVR、LAVRVR）的已验证 family 回执、当前 H3TierExport 3X 复验和既有 180 个河口/三角洲槽位的冻结 library 组合成唯一交付计划。下面的批次路径是占位值，必须换成当前输入；每个后续步骤都要传同一份 final-plan.json 和它当前的 SHA：
 
-    $delivery = '{H3-workspace}\H3HD\tools\map_interface_final_delivery.py'
+    $delivery = '{VX-root}\H3\H3HD\tools\map_interface_final_delivery.py'
     $mapMaterials = '{H3-assets}\CompleteOfficialRelease-20261006-v1\codex-高清母版\制作资料\地图界面'
     $planDir = Join-Path $mapMaterials ('road-river-delivery-' + (Get-Date -Format 'yyyyMMdd-HHmmss'))
-    $families = @('COBBRD={batches}\COBBRD', 'GRAVRD={batches}\GRAVRD', 'DIRTRD={batches}\DIRTRD', 'CLRRVR={batches}\CLRRVR', 'ICYRVR={batches}\ICYRVR', 'MUDRVR={batches}\MUDRVR', 'LAVRVR={batches}\LAVRVR')
+    $families = @('COBBRD=D:\batches\COBBRD', 'GRAVRD=D:\batches\GRAVRD', 'DIRTRD=D:\batches\DIRTRD', 'CLRRVR=D:\batches\CLRRVR', 'ICYRVR=D:\batches\ICYRVR', 'MUDRVR=D:\batches\MUDRVR', 'LAVRVR=D:\batches\LAVRVR')
     $familyArgs = @()
     foreach ($family in $families) { $familyArgs += @('--family-operation', $family) }
-    python -B -X utf8 $delivery prepare-map-materials --outdir $planDir --frozen-delta-library '{batches}\frozen-delta-library.json' --tool-release-directory '{H3TierExport}\dist' @familyArgs
+    python -B -X utf8 $delivery prepare-map-materials --outdir $planDir --frozen-delta-library 'D:\batches\frozen-delta-library.json' --tool-release-directory '{H3TierExport}\dist' @familyArgs
     $plan = Join-Path $planDir 'final-plan.json'
     $planSha = (Get-FileHash -LiteralPath $plan -Algorithm SHA256).Hash.ToLowerInvariant()
     python -B -X utf8 $delivery stage-map-material-outputs --plan $plan --plan-sha256 $planSha
     python -B -X utf8 $delivery install-masters --plan $plan --plan-sha256 $planSha
     python -B -X utf8 $delivery install-3x --plan $plan --plan-sha256 $planSha
     # 实际检查最终 library 后，才建立 acceptance.json 并登记 Source；不要伪造通过记录。
-    python -B -X utf8 $delivery register --plan $plan --plan-sha256 $planSha --acceptance '{batches}\acceptance.json'
+    python -B -X utf8 $delivery register --plan $plan --plan-sha256 $planSha --acceptance 'D:\batches\acceptance.json'
 
 以上脚本是有写入能力的 H3 项目交付流程：prepare-map-materials 要求恰好七个完整 family operation，逐项复验其来源和 3X，并核对冻结 delta library 恰好 180 槽；stage-map-material-outputs 为已核验的现有候选建立交付回执，不重新采样；install-masters 核对 family 阶段已经恢复的母版字节；install-3x 按计划复制 3X 并核对 SHA；register 只有在 acceptance 明确绑定最终 library 后才更新 Source。此 source-basis 下不要运行 export，它会阻止二次压降。acceptance 必须以最终 library 的当前路径与 SHA 为准，并记录实际检查；未完成实际最终库检查前不得创建通过状态的 acceptance 文件。操作 ID 和计划目录已存在时应停止并创建新 ID，不得复用旧计划覆盖。
 
@@ -649,6 +649,7 @@ python .\scripts\flag_alignment_guard.py audit-receipts `
 | 类别尺度与整组动作 | `scale-draft`、`scale-audit`、`scale-layout`、`creature-master-set` | 开工前确定类别尺度，制作后审官方全槽、母版比例和 3X 布局 | 无可比基准时保留 `NOT_MEASURED`；不要用透明框 bbox 代替身体测量。 |
 | 本地素材抢救 | `asset-repair` | 有来源的共享接口、材质、固定底座、旗纹派生与边缘诊断 | 先 `check`，再 `run` 和 `verify`；输出候选，不覆写来源。 |
 | 地图批量生成与接口核验 | `map-synth`、`map-source-batch`、`map-material-family` | 道路/河流、道路材质系列及原生端口 | 先冻结父材质、邻接规则、参考图和 SHA；局部平滑不能替代全部相邻接缝检查。 |
+| **完工后统一质检门禁** | `completion-qa`（CLI & 标准库） | 所有生物、地图物件与 UI 组件完工交付前复检 | 按内置 `completion_qa_standards.json` 一次性复检体型归一化、光晕/脊背溢色、CIE Lab 明暗色泽、缺肢与朝向、0_0..1_0 步态连贯、几何、命名与透明白洞；不替代人工终审。 |
 
 ### 旗杆核对的快速操作
 
@@ -660,3 +661,11 @@ python .\scripts\flag_alignment_guard.py audit-receipts `
 内置库直接从 1999 Complete `H3sprite.lod` 提取 2,565 个 DEF、34,324 个逻辑帧，包含 49 个 `AVM` 身份共 474 帧；每个 DEF 附来源 SHA。`--catalog DEF [--group N --frame N]` 可只读查询原始几何。部分旗面和 12 个非矿物异常帧头明确标为待复核，不伪造精确值。
 
 完整画布或裁片为原版整数倍时自动推定注册；仅裁片按 `-原版裁片原点×倍率` 设置注册偏移。所有输入均须确认注册之后才计算杆位偏差；任意尺寸的高清母版还须手工设定倍率与偏移。实际杆顶、杆长和游戏效果需单独复核。前文城镇专项的 HD/VCMI 数据是独立历史工作流，不是本功能的 1999 依据。
+
+## 已确认轮廓的原生静态帧组
+
+`expand-plan --fullraw-spec ... --fullraw-spec-sha256 ... --output-root ... --out ...` 支持 `h3.master-expand.fullraw-spec.v3`。此合同仅适合用户已确认现有轮廓、需要保留完整原生画布与裁片位置的独立静态 DEF 帧组，不适用于动画，也不自动证明人工确认或游戏内效果。
+
+请求必须显式写入 `frame_set_classification: "fullraw-locked-static-catalog-v1"`、绝对路径 `official_reference_root`，以及现有 v2 所需的 3X、原生合同和完整 `items`。每帧必须使用 `full-native-canvas` 并增加 `contour_reference`，其中包含旧高清轮廓参考的 `path`、`sha256`、`pixels` 和 RGBA 字节的 `rgba_sha256`；制作方负责确认该参考确为用户指定的现行轮廓并保存来源。帧文件路径的身份和 `group_frame.png` 名称必须匹配原生 key，整组必须与原版目录的帧清单一致。计划、检查和执行时重核原版清单及文件哈希。
+
+新图和参考必须是同尺寸、同原生画布网格；阈值 128 的 alpha 覆盖交并比须至少 99.9%。核验只读取旧图的 alpha，不能使用旧图颜色；来源和交并数写入逐帧收据。窄路在原生画布中的透明区域可以通过专门的锁定轮廓例外；其他 fullraw 版本和普通导出仍保留既有留白门禁。源与结果的画布、裁片和零裁片外 alpha 仍经 fullraw 合同校验。通过表示技术采样与轮廓合同成立，不表示材质、拼接、运行或部署验收。

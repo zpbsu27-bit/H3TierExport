@@ -1,0 +1,218 @@
+{
+  "schema": "h3.tier-export.completion-qa-standards.v1",
+  "library_version": "1.0.0",
+  "updated_utc": "2026-12-12T01:05:00Z",
+  "purpose": "Expandable post-completion asset quality assurance standards library enforced by H3TierExport before master archival, 3X installation, or PAK packaging.",
+  "rule_categories": [
+    {
+      "id": "naming_and_slot_completeness",
+      "zh_name": "命名与官方槽位完整度",
+      "severity": "ERROR",
+      "description": "Enforce strict <group>_<frame>.png naming, 100% official DEF/native slot coverage, and ban stray or legacy PNG artifacts in active unit directories."
+    },
+    {
+      "id": "geometry_alignment",
+      "zh_name": "画布几何、裁切与底边基线",
+      "severity": "ERROR",
+      "description": "Verify exact canvas pixel dimensions (native crop * 3 at 3X tier), detect foreground border clipping vs native, and monitor baseline ground-Y stability."
+    },
+    {
+      "id": "alpha_integrity",
+      "zh_name": "RGBA 透明度与封闭白洞检测",
+      "severity": "ERROR",
+      "description": "Require 32-bit RGBA PNG, transparent exterior corners (alpha=0), solid opaque interior core, zero interior alpha pinholes, zero enclosed white background pockets (e.g., inside tail/leg loops), and flag isolated micro-dust."
+    },
+    {
+      "id": "halo_edge_contamination",
+      "zh_name": "边缘光晕污染与脊背溢色检测",
+      "severity": "ERROR",
+      "description": "Quantify semi-transparent anti-alias fringe width (4 <= alpha < 180), detect bright mist/white halo haze, and catch colored dorsal/spine halo bleed (e.g., red fringe above back spines)."
+    },
+    {
+      "id": "body_scale_normalization",
+      "zh_name": "体型大小归一化与尺度异常检测",
+      "severity": "ERROR",
+      "description": "Normalize and cross-check every frame's core torso size and foreground scale against the unit standing/walk anchor AND native 1999 frame ratio to catch bloated or squashed animations."
+    },
+    {
+      "id": "color_tone_luminance_consistency",
+      "zh_name": "色泽、明暗与饱和度统一性检测",
+      "severity": "ERROR",
+      "description": "Measure interior CIE L*a*b* luminance, red-green/yellow-blue hue shift, chroma, and contrast IQR against unit anchor median to catch brightness jumps or warm/cold tint drift."
+    },
+    {
+      "id": "limb_completeness_and_orientation",
+      "zh_name": "缺肢断肢与朝向一致性检测",
+      "severity": "ERROR",
+      "description": "Detect detached limbs/tail fragments, severe silhouette drop against native/group expectations, and horizontal facing reversals against native 1999 orientation."
+    },
+    {
+      "id": "walk_gait_coherence",
+      "zh_name": "0_x至1_0步行姿态连贯性与步态逻辑",
+      "severity": "ERROR",
+      "description": "Analyze Group 0 walk loop (0_0..0_N) plus transition to 1_0 for duplicate stutter frames, torso breathing, vertical bobbing jitter, erratic lower-leg gait reversals, and loop wrap continuity."
+    }
+  ],
+  "profiles": {
+    "creature-full-def": {
+      "zh_name": "生物全槽序列（含动作组与步态）",
+      "enabled_checks": [
+        "naming_and_slot_completeness",
+        "geometry_alignment",
+        "alpha_integrity",
+        "halo_edge_contamination",
+        "body_scale_normalization",
+        "color_tone_luminance_consistency",
+        "limb_completeness_and_orientation",
+        "walk_gait_coherence"
+      ],
+      "thresholds": {
+        "anchor_groups": [2, 0],
+        "prone_or_death_groups": [5, 6],
+        "turning_transition_groups": [7, 8, 9, 10],
+        "core_median_alpha_min": 225,
+        "corner_alpha_max": 0,
+        "edge_clip_alpha_min": 16,
+        "dust_max_area_px": 4,
+        "dust_warn_count": 6,
+        "enclosed_white_rgb_min": 236,
+        "enclosed_white_chroma_max": 18,
+        "enclosed_white_warn_px": 18,
+        "enclosed_white_error_px": 45,
+        "soft_fringe_alpha_low": 4,
+        "soft_fringe_alpha_high": 180,
+        "soft_fringe_ratio_warn": 0.085,
+        "soft_fringe_ratio_error": 0.135,
+        "fringe_width_warn_px": 2.4,
+        "fringe_width_error_px": 3.4,
+        "fringe_vs_unit_median_mult_error": 1.85,
+        "white_halo_rgb_min": 195,
+        "white_halo_ratio_warn": 0.015,
+        "white_halo_ratio_error": 0.035,
+        "dorsal_red_halo_r_minus_g": 26,
+        "dorsal_red_halo_r_min": 115,
+        "dorsal_red_halo_warn_px": 120,
+        "dorsal_red_halo_error_px": 240,
+        "dorsal_red_halo_vs_median_mult": 1.9,
+        "scale_linear_min_upright": 0.78,
+        "scale_linear_max_upright": 1.15,
+        "scale_linear_min_attack": 0.74,
+        "scale_linear_max_attack": 1.18,
+        "scale_native_norm_min": 0.85,
+        "scale_native_norm_max": 1.15,
+        "color_delta_l_warn": 4.8,
+        "color_delta_l_error": 7.2,
+        "color_delta_e_warn": 6.5,
+        "color_delta_e_error": 9.8,
+        "color_chroma_rel_warn": 0.25,
+        "detached_fragment_min_px": 45,
+        "detached_fragment_min_ratio": 0.015,
+        "silhouette_deficit_vs_native_min": 0.62,
+        "orientation_flip_iou_margin": 0.06,
+        "orientation_flip_iou_min": 0.48,
+        "walk_dup_luma_diff_max": 1.8,
+        "walk_dup_iou_min": 0.975,
+        "walk_area_cv_max": 0.08,
+        "walk_core_h_span_max": 1.12,
+        "walk_step_iou_min": 0.62,
+        "walk_leg_iou_min": 0.36,
+        "walk_dy_max_ratio": 0.075,
+        "walk_leg_reversals_max_per_cycle": 6,
+        "walk_min_stride_excursion": 0.015,
+        "walk_to_stand_scale_diff_max": 0.12
+      }
+    },
+    "creature-sequence-5f": {
+      "zh_name": "生物 5 帧基准序列",
+      "enabled_checks": [
+        "naming_and_slot_completeness",
+        "geometry_alignment",
+        "alpha_integrity",
+        "halo_edge_contamination",
+        "body_scale_normalization",
+        "color_tone_luminance_consistency",
+        "limb_completeness_and_orientation"
+      ],
+      "thresholds": {
+        "anchor_groups": [2, 0],
+        "prone_or_death_groups": [],
+        "turning_transition_groups": [],
+        "scale_linear_min_upright": 0.85,
+        "scale_linear_max_upright": 1.12,
+        "color_delta_l_warn": 4.0,
+        "color_delta_l_error": 6.5,
+        "color_delta_e_warn": 5.5,
+        "color_delta_e_error": 8.5,
+        "soft_fringe_ratio_warn": 0.075,
+        "soft_fringe_ratio_error": 0.12
+      }
+    },
+    "map-static-object": {
+      "zh_name": "冒险地图静态物件（山体/建筑）",
+      "enabled_checks": [
+        "naming_and_slot_completeness",
+        "geometry_alignment",
+        "alpha_integrity",
+        "halo_edge_contamination",
+        "limb_completeness_and_orientation"
+      ],
+      "thresholds": {
+        "core_median_alpha_min": 230,
+        "corner_alpha_max": 0,
+        "soft_fringe_ratio_warn": 0.06,
+        "soft_fringe_ratio_error": 0.11,
+        "silhouette_deficit_vs_native_min": 0.72,
+        "orientation_flip_iou_margin": 0.06,
+        "orientation_flip_iou_min": 0.50
+      }
+    },
+    "ui-icon-button": {
+      "zh_name": "UI 按钮与图标多态组件",
+      "enabled_checks": [
+        "geometry_alignment",
+        "alpha_integrity",
+        "halo_edge_contamination",
+        "color_tone_luminance_consistency"
+      ],
+      "thresholds": {
+        "core_median_alpha_min": 235,
+        "corner_alpha_max": 0,
+        "enclosed_white_flat_std_max": 2.8,
+        "soft_fringe_ratio_warn": 0.05,
+        "soft_fringe_ratio_error": 0.10,
+        "color_delta_l_warn": 7.0,
+        "color_delta_l_error": 12.0,
+        "color_delta_e_warn": 10.0,
+        "color_delta_e_error": 16.0
+      }
+    },
+    "ui-panel-fullbleed": {
+      "zh_name": "UI 满画幅实心矩形底板与多态条形按钮",
+      "enabled_checks": [
+        "geometry_alignment",
+        "alpha_integrity"
+      ],
+      "thresholds": {
+        "full_bleed_opaque": true,
+        "min_alpha_required": 255,
+        "core_median_alpha_min": 255,
+        "corner_alpha_max": 255,
+        "enclosed_white_warn_px": 9999999,
+        "enclosed_white_error_px": 9999999
+      }
+    },
+    "ui-panel-cutout": {
+      "zh_name": "UI 分体镂空面板（局部实心+透明切口底图）",
+      "enabled_checks": [
+        "geometry_alignment",
+        "alpha_integrity"
+      ],
+      "thresholds": {
+        "core_median_alpha_min": 255,
+        "corner_alpha_max": 255,
+        "enclosed_white_warn_px": 9999999,
+        "enclosed_white_error_px": 9999999
+      }
+    }
+  }
+}

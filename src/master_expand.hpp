@@ -22,8 +22,10 @@ inline constexpr double ANIMATION_AUTHORED_FX_MAX_ROI_FRACTION=0.75;
 inline constexpr double ANIMATION_AUTHORED_FX_MIN_STRUCTURE_FRACTION=0.10;
 inline constexpr const char* FRAME_SET_SINGLE_V1="single-or-unrelated-v1";
 inline constexpr const char* FRAME_SET_STATIC_CATALOG_V1="independent-static-frame-catalog-v1";
-inline constexpr const char* VISIBLE_SCALE_GATE_SCHEMA="h3.master-expand.visible-scale-floor.v1";
-inline constexpr double VISIBLE_SCALE_FLOOR_RATIO=0.80;
+inline constexpr const char* FRAME_SET_LOCKED_FULLRAW_V1="fullraw-locked-static-catalog-v1";
+inline constexpr const char* VISIBLE_SCALE_GATE_SCHEMA="h3.master-expand.visible-scale-floor.v2";
+inline constexpr double VISIBLE_SCALE_FLOOR_RATIO=0.95;
+inline constexpr double VISIBLE_SCALE_POST_FIT_FLOOR_RATIO=0.95;
 inline constexpr const char* STATIC_FRAME_SCALE_GATE_SCHEMA="h3.master-expand.visible-scale-frame-catalog.v4";
 inline constexpr double STATIC_FRAME_SCALE_MIN_RATIO=0.95;
 inline constexpr double STATIC_FRAME_POST_FIT_SCALE_MIN_RATIO=0.95;
@@ -415,6 +417,19 @@ inline void verify_animation_reference_inventory(const Json& batch,const std::ve
   need(manifestNames==actualNames,"ANIMATION_OFFICIAL_FRAME_INVENTORY_DRIFT: "+str(directory)+"/"+utf8(found->second.group));
   need(found->second.names==manifestNames,"ANIMATION_OFFICIAL_FRAME_SET_MISMATCH: "+row.at("identity").get<std::string>()+"/"+row.at("group").get<std::string>());
   for(const auto* job:found->second.jobs){
+   if(job->domain.active&&batch.value("frame_set_classification",std::string())==FRAME_SET_LOCKED_FULLRAW_V1){
+    // 完整原画布按原生槽位采样，不执行 reference-fit；槽位仍须逐项绑定官方文件名。
+    const auto& key=job->domain.binding.at("recipe").at("key");
+    need(key.is_array()&&key.size()==4&&key[0]=="def"&&key[1].is_string()&&
+         key[2].is_number_integer()&&key[3].is_number_integer(),"FULLRAW_LOCKED_CATALOG_KEY_INVALID");
+    auto expected=path(key[1].get<std::string>()).wstring();
+    auto expectedName=std::to_wstring(key[2].get<int>())+L"_"+std::to_wstring(key[3].get<int>())+L".png";
+    need(animation_folded_text(expected)==animation_folded_text(identity)&&
+         animation_folded_text(job->source.filename().wstring())==animation_folded_text(expectedName),
+         "FULLRAW_LOCKED_CATALOG_SOURCE_KEY_MISMATCH");
+    need(manifestNames.contains(animation_folded_text(expectedName)),"FULLRAW_LOCKED_CATALOG_REFERENCE_MISSING");
+    continue;
+   }
    need(clean_path(job->reference.parent_path())==directory,"ANIMATION_OFFICIAL_REFERENCE_DIRECTORY_MISMATCH: "+str(job->reference));
    auto refName=animation_folded_text(job->reference.filename().wstring());
    auto rowIt=std::find_if(row.at("frames").begin(),row.at("frames").end(),[&](const Json& frame){return animation_folded_text(path(frame.at("name").get<std::string>()).filename().wstring())==refName;});
@@ -539,6 +554,12 @@ inline Json static_frame_catalog_v3_legacy_policy(){
   {"alpha_threshold",int(std::ceil(SILHOUETTE_SOLID*255.f))},
   {"measurement","source visible fractions before resampling and predicted visible fractions after uniform official visible-box fit"}};
 }
+inline Json visible_scale_gate_v1_legacy_policy(){
+ return{{"schema","h3.master-expand.visible-scale-floor.v1"},
+  {"minimum_width_ratio",0.80},{"minimum_height_ratio",0.80},
+  {"alpha_threshold",int(std::ceil(SILHOUETTE_SOLID*255.f))},
+  {"measurement","predicted output artwork box after the official uniform fit versus the official visible box"}};
+}
 inline Json visible_scale_gate_policy(bool staticFrameCatalog=false){
  if(staticFrameCatalog)return{{"schema",STATIC_FRAME_SCALE_GATE_SCHEMA},
   {"minimum_width_ratio",STATIC_FRAME_SCALE_MIN_RATIO},{"minimum_height_ratio",STATIC_FRAME_SCALE_MIN_RATIO},
@@ -546,8 +567,11 @@ inline Json visible_scale_gate_policy(bool staticFrameCatalog=false){
   {"alpha_threshold",int(std::ceil(SILHOUETTE_SOLID*255.f))},
    {"measurement","source alpha-box fractions and exact predicted crop-fit size versus the official visible box; verified again from the read-back 3X PNG"}};
  return{{"schema",VISIBLE_SCALE_GATE_SCHEMA},{"minimum_width_ratio",VISIBLE_SCALE_FLOOR_RATIO},
-  {"minimum_height_ratio",VISIBLE_SCALE_FLOOR_RATIO},{"alpha_threshold",int(std::ceil(SILHOUETTE_SOLID*255.f))},
-  {"measurement","predicted output artwork box after the official uniform fit versus the official visible box"}};
+  {"minimum_height_ratio",VISIBLE_SCALE_FLOOR_RATIO},
+  {"minimum_post_fit_width_ratio",VISIBLE_SCALE_POST_FIT_FLOOR_RATIO},
+  {"minimum_post_fit_height_ratio",VISIBLE_SCALE_POST_FIT_FLOOR_RATIO},
+  {"alpha_threshold",int(std::ceil(SILHOUETTE_SOLID*255.f))},
+  {"measurement","normalized source visible width/height fractions versus the matching official frame before any fit, plus exact predicted crop-fit size"}};
 }
 inline VisibleScaleMetrics measure_visible_scale(const ArtworkBox& sourceBox,const ArtworkBox& officialBox){
  need(!sourceBox.empty&&!officialBox.empty,"VISIBLE_SCALE_BOX_EMPTY");
@@ -582,19 +606,25 @@ inline VisibleScaleMetrics measure_static_frame_visible_scale(const ArtworkBox& 
 inline bool visible_scale_below_floor(const VisibleScaleMetrics& m,bool staticFrameCatalog=false){
  const double floor=staticFrameCatalog?STATIC_FRAME_SCALE_MIN_RATIO:VISIBLE_SCALE_FLOOR_RATIO;
  if(m.widthRatio<floor||m.heightRatio<floor)return true;
- return staticFrameCatalog&&(m.postFitWidthRatio<STATIC_FRAME_POST_FIT_SCALE_MIN_RATIO||
-                             m.postFitHeightRatio<STATIC_FRAME_POST_FIT_SCALE_MIN_RATIO);
+ const double postFitFloor=staticFrameCatalog?STATIC_FRAME_POST_FIT_SCALE_MIN_RATIO:VISIBLE_SCALE_POST_FIT_FLOOR_RATIO;
+ return m.postFitWidthRatio<postFitFloor||m.postFitHeightRatio<postFitFloor;
 }
 inline Json visible_scale_diagnostic(const ExpansionJob& job,const ArtworkBox& sourceBox,const ArtworkBox& officialBox,
                                     const VisibleScaleMetrics& m){
  return{{"source",str(job.source)},{"source_sha256",job.sourceSha},{"official_reference",str(job.reference)},
   {"official_reference_sha256",job.referenceSha},{"source_visible_box_pixels",{sourceBox.x0,sourceBox.y0,sourceBox.x1,sourceBox.y1}},
+  {"source_canvas_pixels",{job.sourceW,job.sourceH}},{"official_canvas_pixels",{job.referenceW,job.referenceH}},
+  {"source_visible_fraction",{double(sourceBox.x1-sourceBox.x0)/job.sourceW,double(sourceBox.y1-sourceBox.y0)/job.sourceH}},
+  {"official_visible_fraction",{double(officialBox.x1-officialBox.x0)/job.referenceW,double(officialBox.y1-officialBox.y0)/job.referenceH}},
   {"projected_visible_size",{m.projectedWidth,m.projectedHeight}},
   {"official_visible_box",{officialBox.x0,officialBox.y0,officialBox.x1,officialBox.y1}},
   {"normalized_width_ratio",m.widthRatio},{"normalized_height_ratio",m.heightRatio},{"uniform_fit_scale",m.fitScale},
+  {"predicted_post_fit_width_ratio",m.postFitWidthRatio},{"predicted_post_fit_height_ratio",m.postFitHeightRatio},
   {"minimum_width_ratio",VISIBLE_SCALE_FLOOR_RATIO},{"minimum_height_ratio",VISIBLE_SCALE_FLOOR_RATIO},
+  {"minimum_post_fit_width_ratio",VISIBLE_SCALE_POST_FIT_FLOOR_RATIO},
+  {"minimum_post_fit_height_ratio",VISIBLE_SCALE_POST_FIT_FLOOR_RATIO},
   {"alpha_threshold",int(std::ceil(SILHOUETTE_SOLID*255.f))},
-  {"action","Re-draw or re-compose the subject so the predicted 3X visible box reaches at least 80% of the official visible box on both axes."}};
+  {"action","Re-draw or re-compose the source so its pre-fit visible width and height, and the predicted fitted output, each reach at least 95% of the matching official frame."}};
 }
 inline Json static_frame_visible_scale_diagnostic(const ExpansionJob& job,const ArtworkBox& sourceBox,const ArtworkBox& officialBox,
                                                    const VisibleScaleMetrics& metrics){
@@ -631,17 +661,16 @@ inline Json visible_scale_gate_audit(const std::vector<ExpansionJob>& jobs,std::
    need(job.silhouette,"OFFICIAL_VISIBLE_SCALE_REFERENCE_REQUIRED: "+str(job.source));
    auto raw=read_all(job.source);need(sha(raw)==job.sourceSha,"VISIBLE_SCALE_SOURCE_DRIFT: "+str(job.source));
    std::string note;auto image=decoder.decode(raw,true,note);auto sourceBox=artwork_box(image);
-   ArtworkBox officialBox=staticFrameCatalog?job.slotBox1x:job.slotBox;
-   auto metrics=staticFrameCatalog
-      ?measure_static_frame_visible_scale(sourceBox,job.sourceW,job.sourceH,officialBox,job.referenceW,job.referenceH)
-      :measure_visible_scale(sourceBox,officialBox);
+   ArtworkBox officialBox=job.slotBox1x;
+   auto metrics=measure_static_frame_visible_scale(sourceBox,job.sourceW,job.sourceH,officialBox,job.referenceW,job.referenceH);
    auto diagnostic=staticFrameCatalog?static_frame_visible_scale_diagnostic(job,sourceBox,officialBox,metrics)
       :visible_scale_diagnostic(job,sourceBox,officialBox,metrics);
-   const bool rawTooSmall=metrics.widthRatio<STATIC_FRAME_SCALE_MIN_RATIO||metrics.heightRatio<STATIC_FRAME_SCALE_MIN_RATIO;
-   const bool postFitTooSmall=staticFrameCatalog&&(metrics.postFitWidthRatio<STATIC_FRAME_POST_FIT_SCALE_MIN_RATIO||
-                                                   metrics.postFitHeightRatio<STATIC_FRAME_POST_FIT_SCALE_MIN_RATIO);
+   const double sourceFloor=staticFrameCatalog?STATIC_FRAME_SCALE_MIN_RATIO:VISIBLE_SCALE_FLOOR_RATIO;
+   const double postFitFloor=staticFrameCatalog?STATIC_FRAME_POST_FIT_SCALE_MIN_RATIO:VISIBLE_SCALE_POST_FIT_FLOOR_RATIO;
+   const bool rawTooSmall=metrics.widthRatio<sourceFloor||metrics.heightRatio<sourceFloor;
+   const bool postFitTooSmall=metrics.postFitWidthRatio<postFitFloor||metrics.postFitHeightRatio<postFitFloor;
    const bool tooSmall=visible_scale_below_floor(metrics,staticFrameCatalog);
-   if(staticFrameCatalog)diagnostic["blocking_stage"]=rawTooSmall?"pre-fit-source-fraction":postFitTooSmall?"post-fit-visible-aspect":"none";
+   diagnostic["blocking_stage"]=rawTooSmall?"pre-fit-source-fraction":postFitTooSmall?"post-fit-visible-aspect":"none";
    diagnostic["status"]=tooSmall?"BLOCKED":"PASS";
    result["frames"].push_back(diagnostic);
    if(tooSmall)result["failures"].push_back({{"id",job.id},{"reason","MASTER_VISIBLE_SCALE_TOO_SMALL"},{"diagnostic",diagnostic}});
@@ -1453,6 +1482,20 @@ inline std::array<int,2> native_authority_size(const Json& authority,const std::
 }
 inline Json check_expansion(const Json& batch,const Json& settings,std::vector<ExpansionJob>& jobs,bool verifyOnly=false){
  need(supported_expansion(batch),"unsupported expansion batch");
+ if(fullraw_batch(batch)){
+  FullRawDomain frozen;auto spec=fullraw_spec(batch.at("fullraw_spec"),frozen);
+  const bool locked=spec.at("schema")=="h3.master-expand.fullraw-spec.v3";
+  if(locked){
+   need(batch.value("frame_set_classification",std::string())==FRAME_SET_LOCKED_FULLRAW_V1,
+        "FULLRAW_LOCKED_CATALOG_CLASSIFICATION_DRIFT");
+   std::vector<fs::path> sources;
+   for(const auto& recipe:spec.at("items"))sources.push_back(path(recipe.at("source").at("path").get<std::string>()));
+   auto inventory=build_animation_reference_inventory(sources,path(spec.at("official_reference_root").get<std::string>()),true);
+   need(batch.contains("frame_set_inventory")&&batch.at("frame_set_inventory")==inventory,
+        "FULLRAW_LOCKED_CATALOG_INVENTORY_DRIFT");
+  }else need(!batch.contains("frame_set_classification")&&!batch.contains("frame_set_inventory"),
+             "FULLRAW_HISTORICAL_BATCH_CLASSIFICATION_UNEXPECTED");
+ }
  need(verifyOnly||batch.at("algorithm")!=EXPAND_ALGORITHM,"legacy low-quality expansion is verify-only; re-plan this batch with --filter h3-quality");
  need(batch.at("items").is_array()&&!batch.at("items").empty()&&batch.at("items").size()<=10000,"expansion item count");
  // A sealed native authority is re-read at execution time: planning against it and then editing
@@ -1472,15 +1515,21 @@ inline Json check_expansion(const Json& batch,const Json& settings,std::vector<E
   catch(const std::exception& e){blocked++;items.push_back({{"id",x.value("id","invalid")},{"status","BLOCKED"},{"error",e.what()}});}
  }
  bool hasVisibleScaleReference=false;for(const auto& job:jobs)if(job.silhouette){hasVisibleScaleReference=true;break;}
+ if(!verifyOnly&&!fullraw_batch(batch)&&batch.at("items").size()>1&&!batch.contains("animation_contract")&&!hasVisibleScaleReference){
+  blocked++;items.push_back({{"id","multi-image-geometry-reference"},{"status","BLOCKED"},
+   {"error","MULTI_SOURCE_GEOMETRY_REFERENCE_REQUIRED"},
+   {"action","Bind the complete official native 1X reference root so each imported image is checked against its own slot before any fit."}});
+ }
  const auto scaleFrameClass=batch.value("frame_set_classification",std::string());
  const bool visibleScaleGateRequired=!batch.contains("animation_contract")&&
       (hasVisibleScaleReference||scaleFrameClass==FRAME_SET_STATIC_CATALOG_V1||batch.contains("visible_scale_gate"));
  const bool visibleScaleGateBound=!batch.contains("animation_contract")&&batch.contains("visible_scale_gate");
  const bool staticFrameCatalog=scaleFrameClass==FRAME_SET_STATIC_CATALOG_V1;
- const bool historicalWeakScalePolicy=visibleScaleGateBound&&staticFrameCatalog&&verifyOnly&&
-      (batch.at("visible_scale_gate")==visible_scale_gate_policy(false)||
+ const bool historicalWeakScalePolicy=visibleScaleGateBound&&verifyOnly&&
+      ((!staticFrameCatalog&&batch.at("visible_scale_gate")==visible_scale_gate_v1_legacy_policy())||
+       (staticFrameCatalog&&(batch.at("visible_scale_gate")==visible_scale_gate_v1_legacy_policy()||
         batch.at("visible_scale_gate")==static_frame_catalog_v2_legacy_policy()||
-        batch.at("visible_scale_gate")==static_frame_catalog_v3_legacy_policy());
+        batch.at("visible_scale_gate")==static_frame_catalog_v3_legacy_policy())));
  Json visibleScaleAudit={{"status","NOT_APPLICABLE"}};
  if(visibleScaleGateBound){
   const auto expectedPolicy=visible_scale_gate_policy(staticFrameCatalog);
@@ -1553,16 +1602,17 @@ inline Json check_expansion(const Json& batch,const Json& settings,std::vector<E
   }
  }
   const auto frameSetClassification=batch.value("frame_set_classification",std::string());
-  need(frameSetClassification.empty()||frameSetClassification==FRAME_SET_SINGLE_V1||frameSetClassification==FRAME_SET_STATIC_CATALOG_V1,
+  need(frameSetClassification.empty()||frameSetClassification==FRAME_SET_SINGLE_V1||frameSetClassification==FRAME_SET_STATIC_CATALOG_V1||frameSetClassification==FRAME_SET_LOCKED_FULLRAW_V1,
        "EXPANSION_FRAME_SET_CLASSIFICATION_UNSUPPORTED: "+frameSetClassification);
   need(!(batch.contains("animation_contract")&&!frameSetClassification.empty()&&frameSetClassification!=FRAME_SET_SINGLE_V1),
        "EXPANSION_FRAME_SET_CLASSIFICATION_CONFLICT");
-  if(frameSetClassification==FRAME_SET_STATIC_CATALOG_V1){
+  if(frameSetClassification==FRAME_SET_STATIC_CATALOG_V1||frameSetClassification==FRAME_SET_LOCKED_FULLRAW_V1){
    need(!batch.contains("animation_contract"),"EXPANSION_FRAME_SET_CLASSIFICATION_CONFLICT");
    need(batch.contains("frame_set_inventory")&&batch.at("frame_set_inventory").is_array(),
         "FRAME_SET_CATALOG_OFFICIAL_INVENTORY_MISSING: re-plan with the complete official 1X catalog");
    if(blocked==0){
-    Json inventoryBatch={{"animation_gate",{{"official_frame_inventory",batch.at("frame_set_inventory")}}}};
+    Json inventoryBatch={{"frame_set_classification",frameSetClassification},
+                         {"animation_gate",{{"official_frame_inventory",batch.at("frame_set_inventory")}}}};
     verify_animation_reference_inventory(inventoryBatch,jobs);
    }
   }else if(!batch.contains("animation_contract")){
@@ -1606,6 +1656,14 @@ inline Json check_expansion(const Json& batch,const Json& settings,std::vector<E
 }
 inline Json make_fullraw_expansion_batch(const fs::path& spec,const std::string& digest,const fs::path& outputRoot){
  auto settings=expansion_settings(default_settings());auto batch=fullraw_batch_document(spec,digest,outputRoot,settings);
+ FullRawDomain frozen;auto request=fullraw_spec(batch.at("fullraw_spec"),frozen);
+ if(request.at("schema")=="h3.master-expand.fullraw-spec.v3"){
+  need(request.at("target_scale")==3,"FULLRAW_LOCKED_CATALOG_SCALE_MUST_BE_3");
+  std::vector<fs::path> sources;
+  for(const auto& recipe:request.at("items"))sources.push_back(path(recipe.at("source").at("path").get<std::string>()));
+  batch["frame_set_classification"]=FRAME_SET_LOCKED_FULLRAW_V1;
+  batch["frame_set_inventory"]=build_animation_reference_inventory(sources,path(request.at("official_reference_root").get<std::string>()),true);
+ }
  std::vector<ExpansionJob> jobs;auto pre=check_expansion(batch,settings,jobs);
  need(pre.at("blocked")==0,"FULLRAW_PLAN_BLOCKED: "+pre.dump());return batch;
 }
@@ -1633,6 +1691,8 @@ inline Json make_expansion_batch(const std::vector<fs::path>& sources,int source
    if(!unclassified.empty())need(false,"MULTIFRAME_FRAME_SET_CLASSIFICATION_REQUIRED: "+unclassified.front()+
         "; choose an animation contract or independent-static-frame-catalog-v1 and bind the complete official 1X frame set");
   }
+  if(sources.size()>1&&referenceRoot.empty()&&animationContract.empty()&&frameSetClassification!=FRAME_SET_STATIC_CATALOG_V1)
+   need(false,"MULTI_SOURCE_GEOMETRY_REFERENCE_REQUIRED: a multi-image import must bind the complete official native 1X frame root so every source is checked against its own slot before any fit");
   if(frameSetClassification==FRAME_SET_STATIC_CATALOG_V1){
    need(animationContract.empty(),"EXPANSION_FRAME_SET_CLASSIFICATION_CONFLICT");
    need(targetScale==3,"independent static frame catalogs currently certify formal 3X delivery only");
@@ -1766,8 +1826,17 @@ inline Json make_expansion_batch(const std::vector<fs::path>& sources,int source
   batch["visible_scale_gate"]=visible_scale_gate_policy(frameSetClassification==FRAME_SET_STATIC_CATALOG_V1);
  std::vector<ExpansionJob> checked;auto pre=check_expansion(batch,settings,checked);need(pre["blocked"]==0,"EXPANSION_PLAN_BLOCKED: "+pre.dump());return batch;
 }
+inline bool fullraw_confirmed_native_padding(const ExpansionJob& job){
+ // V3 锁定原生画布与旧轮廓；窄路两侧的透明区是原生裁片定位，不是缩小后的额外留白。
+ // V1/V2、普通图片及 silhouette-fit 均不能继承此例外。
+ return job.domain.active&&job.domain.fullCanvas&&!job.silhouette&&
+        job.domain.binding.at("recipe").contains("contour_reference");
+}
 inline Json verify_expanded_master(const ExpansionJob& job,bool replay){
  auto r=read_json(job.receipt);
+ if(fullraw_confirmed_native_padding(job))
+  need(r.value("native_locked_contour_padding_exception",false),"FULLRAW_NATIVE_PADDING_RECEIPT_DRIFT");
+ else need(!r.contains("native_locked_contour_padding_exception"),"FULLRAW_NATIVE_PADDING_EXCEPTION_UNEXPECTED");
  need(r.at("schema")== (job.domain.active?"h3.master-expand.receipt.v2":"h3.master-expand.receipt.v1")&&r.at("job_fingerprint")==job.fingerprint&&r.at("contract")==job.contract,"expanded-master receipt identity changed");
  need(r.at("algorithm")==job.contract.at("algorithm")&&r.at("backend")=="cpu"&&r.at("model_inference_performed")==false&&r.at("model_native_output")==false&&r.at("human_approved")==false&&r.at("game_deployed")==false&&r.at("runtime_accepted")==false,"expanded-master provenance/authority changed");
  need(r.at("source_sha256")==job.sourceSha&&r.at("source_pixels")==Json::array({job.sourceW,job.sourceH})&&r.at("output_pixels")==Json::array({job.w,job.h}),"expanded-master source or geometry changed");
@@ -1847,7 +1916,7 @@ inline Json process_expansion(const ExpansionJob& job,const Json& settings,bool 
  need(!verifyOnly,"expanded-master receipt missing");auto raw=read_all(job.source);need(sha(raw)==job.sourceSha,"source drift before expansion");Wic decoder;std::string colorNote;
  auto t=Clock::now();auto im=decoder.decode(raw,true,colorNote);if(job.domain.active)im=fullraw_compose(job.domain,im);double decodeMs=ms(t);
  auto pad=master_pad_signature(im);
- need(job.allowPadded||!pad.padded,"master canvas is padded around its own artwork (bands left/right/top/bottom "+std::to_string(int(pad.left*100))+"%/"+std::to_string(int(pad.right*100))+"%/"+std::to_string(int(pad.top*100))+"%/"+std::to_string(int(pad.bottom*100))+"%); the ratio ceiling passes but the artwork would shrink inside the official cell - re-derive the master so the artwork fills its canvas, or plan with --allow-padded-master");
+ need(job.allowPadded||!pad.padded||fullraw_confirmed_native_padding(job),"master canvas is padded around its own artwork (bands left/right/top/bottom "+std::to_string(int(pad.left*100))+"%/"+std::to_string(int(pad.right*100))+"%/"+std::to_string(int(pad.top*100))+"%/"+std::to_string(int(pad.bottom*100))+"%); the ratio ceiling passes but the artwork would shrink inside the official cell - re-derive the master so the artwork fills its canvas, or plan with --allow-padded-master");
  t=Clock::now();Image expanded;ArtworkBox masterBox;
  if(job.animationGroupTransform.is_object()){masterBox=artwork_box(im);expanded=animation_group_fit_cpu(im,job.w,job.h,job.animationGroupTransform);}
  else if(job.silhouette){masterBox=artwork_box(im);expanded=silhouette_expand_cpu(im,job.w,job.h,job.slotBox,masterBox,job.fitAnchor);}
@@ -1855,6 +1924,7 @@ inline Json process_expansion(const ExpansionJob& job,const Json& settings,bool 
  double resizeMs=ms(t);t=Clock::now();
  auto pixels=quantize(expanded,true),png=decoder.encode(pixels,job.w,job.h,settings.at("png_filter")=="adaptive");need(decoder.decode_rgba(png,job.w,job.h)==pixels,"expanded PNG encoding roundtrip differs");double encodeMs=ms(t);
  Json receipt={{"schema",job.domain.active?"h3.master-expand.receipt.v2":"h3.master-expand.receipt.v1"},{"created_utc",now()},{"tool_version",VERSION},{"job_fingerprint",job.fingerprint},{"contract",job.contract},{"algorithm",algorithm},{"backend","cpu"},{"source",str(job.source)},{"source_sha256",job.sourceSha},{"source_pixels",{job.sourceW,job.sourceH}},{"output",str(job.output)},{"output_pixels",{job.w,job.h}},{"base_pixels",job.contract["entry"]["base_pixels"]},{"target_scale",job.contract["entry"]["target_scale"]},{"scale_x",double(job.w)/job.samplingW},{"scale_y",double(job.h)/job.samplingH},{"bytes",png.size()},{"png_sha256",sha(png)},{"rgba_sha256",sha(pixels)},{"color_management",colorNote},{"decode_ms",decodeMs},{"resample_ms",resizeMs},{"encode_ms",encodeMs},{"source_unchanged",true},{"master_untouched",true},{"fit_mode",job.fitMode},{"aspect_error_pct",job.aspectError*100.0},{"official_output_pixels",{job.w,job.h}},{"artwork_bands_pct",{pad.left*100,pad.right*100,pad.top*100,pad.bottom*100}},{"padded_master_allowed",job.allowPadded},{"model_inference_performed",false},{"model_native_output",false},{"human_approved",false},{"game_deployed",false},{"runtime_accepted",false}};
+ if(fullraw_confirmed_native_padding(job))receipt["native_locked_contour_padding_exception"]=true;
  if(job.silhouette)receipt["silhouette"]={{"reference",str(job.reference)},{"reference_sha256",job.referenceSha},
   {"reference_pixels",{job.referenceW,job.referenceH}},
   {"reference_artwork_box_1x",{job.slotBox1x.x0,job.slotBox1x.y0,job.slotBox1x.x1,job.slotBox1x.y1}},

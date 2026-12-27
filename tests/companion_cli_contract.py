@@ -30,7 +30,7 @@ COMPANIONS = {
     "source-audit", "motion-review", "native-review", "interpolate", "motion-prepare",
     "official-motion-prepare", "quality-review",
     "creature-actions", "art-pipeline", "defpack", "cloud-animation",
-    "alpha-benchmark", "blender-actions", "creature-production", "creature-master-set", "creature-auto-pose", "hero-mounted-pose", "logical-alpha", "sheet-intake", "native-alias", "town-process-review", "town-master-prepare", "town-flag-alignment", "town-flag-review", "flag-pole-audit", "town-scene", "map-synth", "map-source-batch", "map-material-family", "asset-repair", "scale-draft", "scale-audit", "scale-layout", "sequence-temporal", "map-object-sequence", "map-sprite-mod", "sprites3x-mod", "creature-sequence-qa", "hero-canvas-gate",
+    "alpha-benchmark", "blender-actions", "creature-production", "creature-master-set", "creature-auto-pose", "hero-mounted-pose", "logical-alpha", "sheet-intake", "native-alias", "town-process-review", "town-master-prepare", "town-flag-alignment", "town-flag-review", "flag-pole-audit", "town-scene", "map-synth", "map-source-batch", "map-material-family", "asset-repair", "scale-draft", "scale-audit", "scale-layout", "sequence-temporal", "map-object-sequence", "map-sprite-mod", "sprites3x-mod", "creature-sequence-qa", "hero-canvas-gate", "completion-qa",
 }
 ACTIVE_COMPANIONS = COMPANIONS - {"quality-review"}
 
@@ -62,6 +62,7 @@ class CompanionCliContract(unittest.TestCase):
         self.assertEqual(companions["blender-actions"]["runtime_resources"], ["blender-worker"])
         self.assertEqual(companions["art-pipeline"]["runtime_resources"], ["h3-art-pipeline"])
         self.assertEqual(companions["flag-pole-audit"]["runtime_resources"], ["flag-pole-reference"])
+        self.assertEqual(companions["completion-qa"]["runtime_resources"], ["completion-qa-standards"])
         self.assertFalse(payload["automatic_art_approval"])
         self.assertFalse(payload["game_deployment"])
         self.assertIn("no learned model inference", payload["native_mesh_interpolation"])
